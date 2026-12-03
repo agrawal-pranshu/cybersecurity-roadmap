@@ -1,0 +1,87 @@
+sudo apt install apache2 openssl bind9 dnsutils ssh -y
+
+mkdir -p ~/PKI/rootca/{certs,csr,private}
+mkdir -p ~/PKI/subca/{certs,csr,private}
+mkdir -p ~/PKI/web/{certs,csr,private}
+
+chmod 700 ~/PKI/*/private
+
+openssl genrsa -traditional -out ~/PKI/rootca/private/RooTCA.key 2048
+
+openssl req -new -key ~/PKI/rootca/private/RooTCA.key -out ~/PKI/rootca/csr/RooTCA.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=RooTCA/emailAddress=tp@cdac.in"
+
+cd ~/PKI/rootca/
+nano rootca_ext.cnf
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = none
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA,emailCA,objCA
+nsComment="xca certificate"
+
+openssl x509 -req -in csr/RooTCA.csr -signkey private/RooTCA.key -out certs/RooTCA.crt -days 3653 -sha256 -extfile rootca_ext.cnf
+
+openssl x509 -in certs/RooTCA.crt -noout -subject -issuer -dates
+
+cd ~/PKI/subca
+openssl genrsa -traditional -out private/SuBCA.key 2048
+
+openssl req -new -key private/SuBCA.key -out csr/SuBCA.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=SuBCA/emailAddress=tp@cdac.in"
+
+nano subca_ext.cnf
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA,emailCA,objCA
+nsComment="xca certificate"
+
+openssl x509 -req -in csr/SuBCA.csr -CA ../rootca/certs/RooTCA.crt -CAkey ../rootca/private/RooTCA.key -CAcreateserial -out certs/SuBCA.crt -days 1826 -sha256 -extfile subca_ext.cnf
+
+openssl verify -CAfile ../rootca/certs/RooTCA.crt certs/SuBCA.crt
+
+cd ~/PKI/web
+openssl genrsa -traditional -out private/pkiaug26.com.key 2048
+
+openssl req -new -key private/pkiaug26.com.key -out csr/pkiaug26.com.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=pkiaug26.com/emailAddress=tp@cdac.in"
+
+nano pkiaug26_ext.cnf
+basicConstraints = critical, CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = critical, digitalSignature, nonRepudiation, keyEncipherment, keyAgreement
+extendedKeyUsage = serverAuth, clientAuth, codeSigning, emailProtection, timeStamping, 1.3.6.1.5.5.7.3.21, 1.2.840.113583.1.1.5
+subjectAltName = @alt_names
+nsCertType = server
+nsComment = "xca certificate"
+
+[alt_names]
+DNS.1 = pkiaug26.com
+DNS.2 = www.pkiaug26.com
+
+openssl x509 -req -in csr/pkiaug26.com.csr -CA ../subca/certs/SuBCA.crt -CAkey ../subca/private/SuBCA.key -CAcreateserial -out certs/pkiaug26.com.crt -days 365 -sha256 -extfile pkiaug26_ext.cnf
+
+cat certs/pkiaug26.com.crt ../subca/certs/SuBCA.crt > certs/chain.crt
+cat certs/pkiaug26.com.crt ../subca/certs/SuBCA.crt ../rootca/certs/RooTCA.crt > certs/fullchain.crt
+
+sudo nano /etc/apache2/sites-available/pkiaug26-ssl.conf
+<VirtualHost *:443>
+	ServerName pkiaug26.com
+	ServerAlias www.pkiaug26.com
+	DocumentRoot /var/www/html
+
+	SSLEngine on
+	SSLCertificateFile /home/pki/PKI/web/certs/fullchain.crt
+	SSLCertificateKeyFile /home/pki/PKI/web/private/pkiaug26.com.key
+</VirtualHost>
+
+sudo a2enmod ssl
+sudo a2ensite  pkiaug26-ssl
+sudo systemctl reload apache2
+
+
+
+# For Windows
+Export those certificates from Linux to Windows 
+and Add fullchain.crt --> To Personal 
+&& Add RooTCA.crt --> To Trusted
