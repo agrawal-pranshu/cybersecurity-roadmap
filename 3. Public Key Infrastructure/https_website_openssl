@@ -85,3 +85,4 @@ sudo systemctl reload apache2
 Export those certificates from Linux to Windows 
 and Add fullchain.crt --> To Personal 
 && Add RooTCA.crt --> To Trusted
+Open file C:\Windows\System32\drivers\etc\hosts and then add your host {192.168.37.131  pki26.in}
